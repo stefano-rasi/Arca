@@ -16,7 +16,6 @@ class Arca:
     CROWN_HEIGHT = 4
     CROWN_PROJECTION = 2
 
-    LID_THICKNESS = 4
     LID_CLEARANCE = 0.2
     LID_LIP_DEPTH = 4
     LID_LIP_THICKNESS = 2
@@ -27,7 +26,8 @@ class Arca:
     LENS_LEDGE = 1
     LENS_DIAMETER = 25
     LENS_CLEARANCE = 0.2
-    LENS_SEAT_DEPTH = 2
+    LENS_CENTER_THICKNESS = 5.6
+    LENS_LEDGE_THICKNESS = 2
     LENS_FOCAL_LENGTH = 45
     LENS_FLARE_DEGREES = 45
     LENS_EDGE_THICKNESS = 2
@@ -45,9 +45,10 @@ class Arca:
     HOLDER_WALL = 2.5
     HOLDER_FLOOR = 2.5
 
-    CAP_WALL = 2
-    CAP_HEIGHT = 7
-    CAP_CLEARANCE = 0.5
+    CAP_GAP = 0.3
+    CAP_STEP = 1.5
+    CAP_NOTCH = 4
+    CAP_THICKNESS = 1.5
 
     CHERUB_CAP = 6
     CHERUB_DEPTH = 22
@@ -76,7 +77,7 @@ class Arca:
     RING_WALL = 1
 
     POLE_FLAT = 0.6
-    POLE_DIAMETER = 10
+    POLE_DIAMETER = 8
     POLE_LENGTH_FACTOR = 1.6
     POLE_PEG_LENGTH = 10
     POLE_PEG_RATIO = 0.5
@@ -127,9 +128,13 @@ class Arca:
         self.lid_width = self.width + 2 * self.CROWN_PROJECTION
 
         self.lid_bottom = self.height
-        self.lid_top = self.lid_bottom + self.LID_THICKNESS
+        bulge = (self.LENS_CENTER_THICKNESS - self.LENS_EDGE_THICKNESS) / 2
 
-        self.lens_seat_z = self.lid_top - self.LENS_SEAT_DEPTH
+        self.lid_thickness = self.LENS_LEDGE_THICKNESS + self.LENS_EDGE_THICKNESS + bulge + self.CAP_GAP + self.CAP_THICKNESS
+
+        self.lid_top = self.lid_bottom + self.lid_thickness
+
+        self.lens_seat_z = self.lid_bottom + self.LENS_LEDGE_THICKNESS
         self.lens_z = self.lens_seat_z + self.LENS_EDGE_THICKNESS/2
 
         self.lens_clear_radius = self.LENS_DIAMETER/2 - self.LENS_LEDGE
@@ -156,7 +161,7 @@ class Arca:
         self.inner_mirror_z = self.lens_z - (self.object_distance - self.radius)
         self.outer_mirror_z = self.lens_z + (self.image_distance - self.radius)
 
-        self.cap_radius = self.LENS_DIAMETER/2 + self.CAP_CLEARANCE + self.CAP_WALL
+        self.cap_radius = self.LENS_DIAMETER/2 + self.LENS_CLEARANCE + self.CAP_STEP
 
         self.cherub_inner_x = self.radius + max(self.outer_reach + self.MIRROR_RIM, self.cap_radius + self.FIT_CLEARANCE)
         self.cherub_outer_x = self.cherub_inner_x + self.CHERUB_DEPTH
@@ -337,8 +342,21 @@ class Arca:
         x, y, _ = self.point(degrees).toTuple()
 
         seat = cq.Solid.makeCylinder(
-            self.LENS_DIAMETER/2 + self.LENS_CLEARANCE, self.LENS_SEAT_DEPTH + 1,
+            self.LENS_DIAMETER/2 + self.LENS_CLEARANCE, self.lid_top - self.lens_seat_z + 1,
             cq.Vector(x, y, self.lens_seat_z), cq.Vector(0, 0, 1)
+        )
+
+        counterbore = cq.Solid.makeCylinder(
+            self.cap_radius, self.CAP_THICKNESS + 1,
+            cq.Vector(x, y, self.lid_top - self.CAP_THICKNESS), cq.Vector(0, 0, 1)
+        )
+
+        notch = (
+            cq.Workplane('XY')
+            .box(self.CAP_STEP + 2, self.CAP_NOTCH, self.CAP_THICKNESS + 1, centered=(False, True, False))
+            .translate((self.radius - self.cap_radius - 2, 0, self.lid_top - self.CAP_THICKNESS))
+            .rotate((0, 0, 0), (0, 0, 1), degrees)
+            .val()
         )
 
         cone = cq.Solid.makeCone(
@@ -346,7 +364,7 @@ class Arca:
             cq.Vector(x, y, self.lens_seat_z), cq.Vector(0, 0, -1)
         )
 
-        return seat.fuse(cone)
+        return seat.fuse(cone).fuse(counterbore).fuse(notch)
 
     def star(self):
         star = None
@@ -386,7 +404,7 @@ class Arca:
 
         lid = (
             cq.Workplane('XY')
-            .box(self.lid_length, self.lid_width, self.LID_THICKNESS, centered=(True, True, False))
+            .box(self.lid_length, self.lid_width, self.lid_thickness, centered=(True, True, False))
             .translate((0, 0, self.lid_bottom))
             .union(lip)
         )
@@ -419,8 +437,7 @@ class Arca:
                 (self.cherub_outer_x, self.cherub_top),
                 (r - reach, self.cherub_top),
                 (r - reach, z + reach),
-                (r + reach, z - reach),
-                (self.cherub_inner_x, self.lid_top + self.CAP_HEIGHT + self.FIT_CLEARANCE)
+                (r + reach, z - reach)
             ])
             .close()
             .extrude(self.CHERUB_WIDTH/2, both=True)
@@ -587,15 +604,12 @@ class Arca:
         ])
 
     def cap(self, degrees):
-        inner = self.LENS_DIAMETER/2 + self.CAP_CLEARANCE
-
         return (
             cq.Workplane('XY')
-            .circle(self.cap_radius)
-            .extrude(self.CAP_HEIGHT)
-            .cut(cq.Workplane('XY').circle(inner).extrude(self.CAP_HEIGHT - self.CAP_WALL))
+            .circle(self.cap_radius - self.FIT_CLEARANCE)
+            .extrude(self.CAP_THICKNESS)
             .translate(self.point(degrees).toTuple())
-            .translate((0, 0, self.lid_top))
+            .translate((0, 0, self.lid_top - self.CAP_THICKNESS))
         )
 
     def figure(self):
