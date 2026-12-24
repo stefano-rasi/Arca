@@ -6,7 +6,7 @@ ARCA_PATH = Path(__file__).resolve().parent.parent / 'arca.py'
 
 TOLERANCE = 1e-3
 
-BEAM_NAMES = ['mirror to lens', 'lens to mirror', 'mirror to axis']
+BEAM_NAMES = ['mirror to lens', 'lens to mirror', 'mirror to image', 'image to eye']
 
 def load(path):
     spec = importlib.util.spec_from_file_location('arca', path)
