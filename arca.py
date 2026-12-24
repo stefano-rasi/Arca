@@ -107,6 +107,12 @@ class Arca:
 
     ENGRAVING_DEPTH = 0.4
 
+    PATTERN_PITCH = 12
+    PATTERN_LINE = 1.2
+    PATTERN_DEPTH = 0.8
+    PATTERN_MARGIN = 6
+    PATTERN_DEGREES = 45
+
     def __init__(self):
         unit = self.CUBIT * self.SCALE
 
@@ -278,10 +284,71 @@ class Arca:
         return (
             cq.Workplane('XY')
             .box(self.length, self.width, self.height, centered=(True, True, False))
+            .cut(self.pattern())
             .union(crown)
             .union(self.rings())
             .cut(cavity)
         )
+
+    def lattice(self, width, height):
+        angle = math.radians(self.PATTERN_DEGREES)
+
+        first = (-math.sin(angle), math.cos(angle))
+        second = (math.sin(angle), math.cos(angle))
+
+        determinant = first[0] * second[1] - first[1] * second[0]
+
+        def corner(a, b):
+            return ((a * second[1] - b * first[1]) / determinant, (first[0] * b - second[0] * a) / determinant)
+
+        pitch = self.PATTERN_PITCH
+        inset = self.PATTERN_LINE / 2
+
+        count = math.ceil(math.hypot(width, height) / 2 / pitch) + 1
+
+        cells = cq.Workplane('XY')
+
+        for i in range(-count, count):
+            for j in range(-count, count):
+                low_a, high_a = i * pitch + inset, (i + 1) * pitch - inset
+                low_b, high_b = j * pitch + inset, (j + 1) * pitch - inset
+
+                corners = [corner(low_a, low_b), corner(high_a, low_b), corner(high_a, high_b), corner(low_a, high_b)]
+
+                x = sum(point[0] for point in corners) / 4
+                y = sum(point[1] for point in corners) / 4
+
+                if abs(x) > width/2 + pitch or abs(y) > height/2 + pitch:
+                    continue
+
+                cells = cells.polyline(corners).close()
+
+        islands = cells.extrude(self.PATTERN_DEPTH + 2).translate((0, 0, -0.5))
+
+        return cq.Workplane('XY').rect(width, height).extrude(self.PATTERN_DEPTH + 1).cut(islands).translate((0, 0, -1))
+
+    def pattern(self):
+        bottom = self.RING_HEIGHT + self.ring_radius + self.PATTERN_MARGIN
+        top = self.height - self.CROWN_HEIGHT - self.PATTERN_MARGIN
+
+        middle = (bottom + top) / 2
+        height = top - bottom
+
+        grooves = None
+
+        for along, across, degrees in ((self.length, self.width, 0), (self.width, self.length, 90)):
+            face = (
+                self.lattice(along - 2 * self.PATTERN_MARGIN, height)
+                .rotate((0, 0, 0), (1, 0, 0), 90)
+                .translate((0, across/2, middle))
+            )
+
+            for turn in (0, 180):
+                placed = face.rotate((0, 0, 0), (0, 0, 1), degrees + turn)
+
+                grooves = placed if grooves is None else grooves.union(placed)
+
+        return grooves
 
     def poles(self):
         half = self.length * self.POLE_LENGTH_FACTOR / 2
@@ -694,23 +761,34 @@ if __name__ == '__main__':
 
     OPEN_CHANNELS = (0,)
 
+    TURN_DEGREES = 90
+
     arca = Arca()
 
-    show_object(arca.chest(), GOLD, 0.3)
-    show_object(arca.lid(), GOLD, OPACITY)
-    show_object(arca.cherub(0), GOLD, OPACITY)
-    show_object(arca.cherub(180), GOLD, OPACITY)
-    show_object(arca.poles(), WOOD, OPACITY)
-    show_object(arca.cup(), GOLD, OPACITY)
-    show_object(arca.led(), LIGHT, OPACITY)
-    show_object(arca.lantern(), GOLD, OPACITY)
-    show_object(arca.reflector(), PAPER, OPACITY)
-    show_object(arca.films(), GLASS, 0.6)
-    show_object(arca.mirrors(), SILVER, OPACITY)
-    show_object(arca.lenses(), GLASS, 0.6)
+    def turned(shape):
+        if isinstance(shape, list):
+            return [turned(piece) for piece in shape]
+
+        return shape.rotate((0, 0, 0), (0, 0, 1), TURN_DEGREES)
+
+    def show(shape, color, opacity):
+        show_object(turned(shape), color, opacity)
+
+    show(arca.chest(), GOLD, 0.3)
+    show(arca.lid(), GOLD, OPACITY)
+    show(arca.cherub(0), GOLD, OPACITY)
+    show(arca.cherub(180), GOLD, OPACITY)
+    show(arca.poles(), WOOD, OPACITY)
+    show(arca.cup(), GOLD, OPACITY)
+    show(arca.led(), LIGHT, OPACITY)
+    show(arca.lantern(), GOLD, OPACITY)
+    show(arca.reflector(), PAPER, OPACITY)
+    show(arca.films(), GLASS, 0.6)
+    show(arca.mirrors(), SILVER, OPACITY)
+    show(arca.lenses(), GLASS, 0.6)
 
     for degrees in arca.angles():
         if degrees in OPEN_CHANNELS:
-            show_object(arca.beams(degrees), LIGHT, 0.3)
+            show(arca.beams(degrees), LIGHT, 0.3)
         else:
-            show_object(arca.cap(degrees), GOLD, OPACITY)
+            show(arca.cap(degrees), GOLD, OPACITY)
