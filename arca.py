@@ -71,15 +71,15 @@ class Arca:
     RING_INSET = 18
     RING_HEIGHT = 14
     RING_LENGTH = 8
-    RING_DIAMETER = 10
+    RING_THICKNESS = 2
     RING_CLEARANCE = 0.25
     RING_WALL = 1
 
     POLE_FLAT = 0.6
-    POLE_DIAMETER = 6
+    POLE_DIAMETER = 10
     POLE_LENGTH_FACTOR = 1.6
     POLE_PEG_LENGTH = 10
-    POLE_PEG_DIAMETER = 3
+    POLE_PEG_RATIO = 0.5
 
     LED_LIP = 3
     LED_HEIGHT = 40
@@ -163,6 +163,9 @@ class Arca:
         self.cherub_x = (self.cherub_inner_x + self.cherub_outer_x) / 2
         self.cherub_top = self.outer_mirror_z + self.outer_reach + self.MIRROR_RIM + self.CHERUB_CAP
 
+        self.ring_hole_radius = self.POLE_DIAMETER/2 + self.RING_CLEARANCE
+        self.ring_radius = self.ring_hole_radius + self.RING_THICKNESS
+
         self.ring_y = self.width/2 + self.POLE_DIAMETER/2 + self.RING_CLEARANCE + self.RING_WALL
         self.ring_x = self.length/2 - self.RING_INSET
 
@@ -213,7 +216,7 @@ class Arca:
         for x in (-self.ring_x, self.ring_x):
             for y in (-self.ring_y, self.ring_y):
                 ring = (
-                    self.pipe(self.RING_DIAMETER/2, self.POLE_DIAMETER/2 + self.RING_CLEARANCE, self.RING_LENGTH)
+                    self.pipe(self.ring_radius, self.ring_hole_radius, self.RING_LENGTH)
                     .translate((x, y, self.RING_HEIGHT))
                 )
 
@@ -256,9 +259,11 @@ class Arca:
         def rod(radius, start, end):
             return cq.Workplane('YZ').circle(radius).extrude(end - start).translate((start, 0, 0))
 
-        peg = rod(self.POLE_PEG_DIAMETER/2, 0, self.POLE_PEG_LENGTH)
+        peg_radius = self.POLE_DIAMETER * self.POLE_PEG_RATIO / 2
 
-        hole = rod(self.POLE_PEG_DIAMETER/2 + self.FIT_CLEARANCE, 0, self.POLE_PEG_LENGTH + self.FIT_CLEARANCE)
+        peg = rod(peg_radius, 0, self.POLE_PEG_LENGTH)
+
+        hole = rod(peg_radius + self.FIT_CLEARANCE, 0, self.POLE_PEG_LENGTH + self.FIT_CLEARANCE)
 
         left = rod(self.POLE_DIAMETER/2, -half, 0).union(peg).cut(flat)
         right = rod(self.POLE_DIAMETER/2, 0, half).cut(hole).cut(flat)
