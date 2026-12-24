@@ -79,12 +79,12 @@ def dot(a, b):
 def reflect(points, center, normal):
     return points - 2 * dot(points - center, normal)[..., None] * normal
 
-def aperture(radius):
+def aperture(radius, count=SAMPLES):
     golden = math.pi * (3 - math.sqrt(5))
 
-    index = np.arange(SAMPLES)
+    index = np.arange(count)
 
-    distance = radius * np.sqrt((index + 0.5) / SAMPLES)
+    distance = radius * np.sqrt((index + 0.5) / count)
 
     return np.stack([distance * np.cos(index * golden), distance * np.sin(index * golden)], axis=-1)
 
@@ -115,7 +115,7 @@ class Screen:
 
         return self.texture[row, column]
 
-    def channel(self, degrees):
+    def light(self, points, degrees):
         arca = self.arca
 
         angle = math.radians(degrees)
@@ -131,9 +131,9 @@ class Screen:
 
         axis = outward * arca.radius + up * arca.lens_z
 
-        lens = axis + np.concatenate([self.offsets, np.zeros((SAMPLES, 1))], axis=-1)
+        lens = axis + np.concatenate([self.offsets, np.zeros((len(self.offsets), 1))], axis=-1)
 
-        screen = self.points
+        screen = points
 
         unfolded = reflect(screen, outer, outer_normal)
 
@@ -190,13 +190,18 @@ class Screen:
             np.where(on_card[..., None], CARD_BACK, BACKGROUND)
         )
 
-        arriving = unit(screen[:, None, :] - on_outer)
+        color = np.where(passed[..., None], color, 0)
+
+        return color, unit(screen[:, None, :] - on_outer), on_outer
+
+    def channel(self, degrees):
+        color, arriving, on_outer = self.light(self.points, degrees)
 
         incidence = np.abs(arriving[..., 0])
 
         scatter = np.where(on_outer[..., 0] > 0, FRONT_SCATTER, BACK_SCATTER)
 
-        weight = np.where(passed, incidence * scatter, 0)
+        weight = incidence * scatter
 
         return np.mean(color * weight[..., None], axis=1)
 
