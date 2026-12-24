@@ -1,7 +1,5 @@
 import math
 
-from functools import cached_property
-
 import cadquery as cq
 
 class Arca:
@@ -26,24 +24,30 @@ class Arca:
 
     POINTS = 6
 
-    PINHOLE_DIAMETER = 0.3
-    PINHOLE_APERTURE = 3
-    PINHOLE_FLARE_DEGREES = 60
+    LENS_LEDGE = 1
+    LENS_DIAMETER = 25
+    LENS_CLEARANCE = 0.2
+    LENS_SEAT_DEPTH = 2
+    LENS_FOCAL_LENGTH = 45
+    LENS_FLARE_DEGREES = 45
+    LENS_EDGE_THICKNESS = 2
 
-    FOIL_DIAMETER = 10
-    FOIL_THICKNESS = 0.3
+    MAGNIFICATION = 1
 
     MIRROR_RIM = 1.5
     MIRROR_THICKNESS = 2
     MIRROR_CLEARANCE = 0.2
 
-    INNER_MIRROR_DIAMETER = 20
+    INNER_MIRROR_DIAMETER = 30
     OUTER_MIRROR_DIAMETER = 30
 
-    OUTER_MIRROR_HEIGHT_CUBITS = 0.5
-
+    HOLDER_GAP = 1
     HOLDER_WALL = 2.5
     HOLDER_FLOOR = 2.5
+
+    CAP_WALL = 2
+    CAP_HEIGHT = 7
+    CAP_CLEARANCE = 0.5
 
     CHERUB_CAP = 6
     CHERUB_DEPTH = 22
@@ -76,17 +80,28 @@ class Arca:
 
     STAR_LINE_WIDTH = 1
 
-    SMOKE_DIAMETER = 30
+    FIGURE_SLOT = 1.2
+    FIGURE_WIDTH = 40
+    FIGURE_HEIGHT = 50
+    FIGURE_MARGIN = 2
+    FIGURE_SLOT_DEPTH = 6
+    FIGURE_CLAMP_FLOOR = 3
+    FIGURE_CLAMP_THICKNESS = 6
+    FIGURE_BASE_DIAMETER = 50
+    FIGURE_BASE_THICKNESS = 3
+    FIGURE_COLUMN_DIAMETER = 10
+
+    SCREEN_POST = 6
+    SCREEN_FRAME = 4
+    SCREEN_WIDTH = 70
+    SCREEN_HEIGHT = 50
+    SCREEN_THICKNESS = 2
+    SCREEN_FOOT_DIAMETER = 30
+    SCREEN_FOOT_THICKNESS = 3
 
     BEAM_SEGMENTS = 48
 
-    ENGRAVING_TEXT = 'Arca'
-    ENGRAVING_FONT = 'Futura Md BT'
     ENGRAVING_DEPTH = 0.4
-    ENGRAVING_VERSION = 'v0.0.1'
-    ENGRAVING_FONT_SIZE = 12
-    ENGRAVING_LINE_SPACING = 10
-    ENGRAVING_VERSION_FONT_SIZE = 6
 
     def __init__(self):
         unit = self.CUBIT * self.SCALE
@@ -104,16 +119,19 @@ class Arca:
         self.lid_bottom = self.height
         self.lid_top = self.lid_bottom + self.LID_THICKNESS
 
-        self.pinhole_z = self.lid_top - self.FOIL_THICKNESS/2
+        self.lens_seat_z = self.lid_top - self.LENS_SEAT_DEPTH
+        self.lens_z = self.lens_seat_z + self.LENS_EDGE_THICKNESS/2
+
+        self.lens_clear_radius = self.LENS_DIAMETER/2 - self.LENS_LEDGE
+        self.lens_flare = (self.lens_seat_z - self.lid_bottom + 1) * math.tan(math.radians(self.LENS_FLARE_DEGREES))
+        self.lens_hole_radius = self.lens_clear_radius + (self.lens_seat_z - self.lid_bottom) * math.tan(math.radians(self.LENS_FLARE_DEGREES))
 
         self.inner_reach = self.INNER_MIRROR_DIAMETER/2 * math.cos(math.radians(45))
         self.outer_reach = self.OUTER_MIRROR_DIAMETER/2 * math.cos(math.radians(45))
 
-        self.inner_mirror_z = self.lid_bottom - self.inner_reach - self.MIRROR_RIM
+        self.holder_top_reach = max(self.inner_reach + self.MIRROR_RIM, self.lens_hole_radius) + self.HOLDER_GAP
 
-        self.outer_mirror_z = self.lid_top + self.OUTER_MIRROR_HEIGHT_CUBITS * unit
-
-        holder_reach = self.inner_reach + self.MIRROR_RIM + self.HOLDER_WALL
+        holder_reach = self.holder_top_reach + self.HOLDER_WALL
         holder_half_width = self.INNER_MIRROR_DIAMETER/2 + self.MIRROR_RIM
 
         room = self.inner_width/2 - self.LID_CLEARANCE - self.LID_LIP_THICKNESS - self.LID_WALL_MARGIN
@@ -122,7 +140,15 @@ class Arca:
 
         self.radius = (room - holder_half_width * math.cos(side)) / math.sin(side) - holder_reach
 
-        self.cherub_inner_x = self.radius + self.outer_reach + self.MIRROR_RIM
+        self.object_distance = self.LENS_FOCAL_LENGTH * (self.MAGNIFICATION + 1) / self.MAGNIFICATION
+        self.image_distance = self.LENS_FOCAL_LENGTH * (self.MAGNIFICATION + 1)
+
+        self.inner_mirror_z = self.lens_z - (self.object_distance - self.radius)
+        self.outer_mirror_z = self.lens_z + (self.image_distance - self.radius)
+
+        self.cap_radius = self.LENS_DIAMETER/2 + self.CAP_CLEARANCE + self.CAP_WALL
+
+        self.cherub_inner_x = self.radius + max(self.outer_reach + self.MIRROR_RIM, self.cap_radius + self.FIT_CLEARANCE)
         self.cherub_outer_x = self.cherub_inner_x + self.CHERUB_DEPTH
         self.cherub_x = (self.cherub_inner_x + self.cherub_outer_x) / 2
         self.cherub_top = self.outer_mirror_z + self.outer_reach + self.MIRROR_RIM + self.CHERUB_CAP
@@ -155,8 +181,8 @@ class Arca:
 
         return self.point(degrees) + up * self.outer_mirror_z, (-outward - up).normalized()
 
-    def pinhole(self, degrees):
-        return self.point(degrees) + cq.Vector(0, 0, self.pinhole_z)
+    def lens(self, degrees):
+        return self.point(degrees) + cq.Vector(0, 0, self.lens_z)
 
     def disc(self, center, normal, radius, thickness):
         return cq.Solid.makeCylinder(radius, thickness, center - normal * thickness, normal)
@@ -185,14 +211,6 @@ class Arca:
 
         return rings
 
-    def engraving(self, text, font_size, line):
-        plane = cq.Plane(origin=(0, line, self.ENGRAVING_DEPTH), xDir=(1, 0, 0), normal=(0, 0, -1))
-
-        return cq.Workplane(plane).text(
-            text, font_size, self.ENGRAVING_DEPTH + 1,
-            font=self.ENGRAVING_FONT, halign='center', valign='center'
-        )
-
     def chest(self):
         crown = (
             cq.Workplane('XY')
@@ -208,18 +226,12 @@ class Arca:
             .translate((0, 0, self.FLOOR_THICKNESS))
         )
 
-        name = self.engraving(self.ENGRAVING_TEXT, self.ENGRAVING_FONT_SIZE, -self.ENGRAVING_LINE_SPACING/2)
-
-        version = self.engraving(self.ENGRAVING_VERSION, self.ENGRAVING_VERSION_FONT_SIZE, self.ENGRAVING_LINE_SPACING)
-
         return (
             cq.Workplane('XY')
             .box(self.length, self.width, self.height, centered=(True, True, False))
             .union(crown)
             .union(self.rings())
             .cut(cavity)
-            .cut(name)
-            .cut(version)
         )
 
     def poles(self):
@@ -240,14 +252,15 @@ class Arca:
         reach = self.inner_reach + self.MIRROR_RIM
 
         face_bottom = (r - reach, z - reach)
-        face_top = (r + reach, self.lid_bottom)
+        face_top = (r + reach, z + reach)
 
-        back = r + reach + self.HOLDER_WALL
+        top = r + self.holder_top_reach
+        back = top + self.HOLDER_WALL
         floor = z - reach - self.HOLDER_FLOOR
 
         holder = (
             cq.Workplane('XZ')
-            .polyline([face_bottom, face_top, (back, self.lid_bottom), (back, floor), (face_bottom[0], floor)])
+            .polyline([face_bottom, face_top, (top, self.lid_bottom), (back, self.lid_bottom), (back, floor), (face_bottom[0], floor)])
             .close()
             .extrude(self.INNER_MIRROR_DIAMETER/2 + self.MIRROR_RIM, both=True)
         )
@@ -259,15 +272,14 @@ class Arca:
     def aperture(self, degrees):
         x, y, _ = self.point(degrees).toTuple()
 
-        foil_bottom = self.lid_top - self.FOIL_THICKNESS
-
-        flare = (foil_bottom - self.lid_bottom + 1) * math.tan(math.radians(self.PINHOLE_FLARE_DEGREES))
-
-        seat = cq.Solid.makeCylinder(self.FOIL_DIAMETER/2, self.FOIL_THICKNESS + 1, cq.Vector(x, y, foil_bottom), cq.Vector(0, 0, 1))
+        seat = cq.Solid.makeCylinder(
+            self.LENS_DIAMETER/2 + self.LENS_CLEARANCE, self.LENS_SEAT_DEPTH + 1,
+            cq.Vector(x, y, self.lens_seat_z), cq.Vector(0, 0, 1)
+        )
 
         cone = cq.Solid.makeCone(
-            self.PINHOLE_APERTURE/2, self.PINHOLE_APERTURE/2 + flare, foil_bottom - self.lid_bottom + 1,
-            cq.Vector(x, y, foil_bottom), cq.Vector(0, 0, -1)
+            self.lens_clear_radius, self.lens_clear_radius + self.lens_flare, self.lens_seat_z - self.lid_bottom + 1,
+            cq.Vector(x, y, self.lens_seat_z), cq.Vector(0, 0, -1)
         )
 
         return seat.fuse(cone)
@@ -343,7 +355,8 @@ class Arca:
                 (self.cherub_outer_x, self.cherub_top),
                 (r - reach, self.cherub_top),
                 (r - reach, z + reach),
-                (r + reach, z - reach)
+                (r + reach, z - reach),
+                (self.cherub_inner_x, self.lid_top + self.CAP_HEIGHT + self.FIT_CLEARANCE)
             ])
             .close()
             .extrude(self.CHERUB_WIDTH/2, both=True)
@@ -441,6 +454,25 @@ class Arca:
 
         return cq.Compound.makeCompound(mirrors)
 
+    def circle(self, degrees, center, normal, radius):
+        outward, across, up = self.frame(degrees)
+
+        other = normal.cross(across).normalized()
+
+        if other.dot(outward) < -1e-9 or (abs(other.dot(outward)) <= 1e-9 and other.dot(up) < 0):
+            other = -other
+
+        return [
+            center + (across * math.cos(angle) + other * math.sin(angle)) * radius
+            for angle in (2 * math.pi * step / self.BEAM_SEGMENTS for step in range(self.BEAM_SEGMENTS))
+        ]
+
+    def hull(self, first, second, start, end):
+        def ring(fraction):
+            return cq.Wire.makePolygon([a + (b - a) * fraction for a, b in zip(first, second)], close=True)
+
+        return cq.Solid.makeLoft([ring(start), ring(end)], True)
+
     def cone(self, apex, center, normal, radius, start, end):
         across = normal.cross(cq.Vector(0, 0, 1))
 
@@ -467,46 +499,124 @@ class Arca:
         return point - normal * (2 * (point - center).dot(normal))
 
     def beams(self, degrees):
-        pinhole = self.pinhole(degrees)
+        lens = self.lens(degrees)
 
         inner, inner_normal = self.inner_mirror(degrees)
         outer, outer_normal = self.outer_mirror(degrees)
 
-        image = self.reflected(pinhole, outer, outer_normal)
+        aperture = self.circle(degrees, lens, cq.Vector(0, 0, 1), self.lens_clear_radius - 0.2)
+
+        image = self.reflected(lens, outer, outer_normal)
 
         to_axis = image.dot(self.frame(degrees)[0]) / (image - outer).Length
 
         return [
-            self.cone(pinhole, inner, inner_normal, self.INNER_MIRROR_DIAMETER/2, 0.02, 0.99),
-            self.cone(pinhole, outer, outer_normal, self.OUTER_MIRROR_DIAMETER/2, 0.02, 0.99),
-            self.cone(image, outer, outer_normal, self.OUTER_MIRROR_DIAMETER/2, 1.01, to_axis)
+            self.hull(aperture, self.circle(degrees, inner, inner_normal, self.INNER_MIRROR_DIAMETER/2), 0, 0.99),
+            self.hull(aperture, self.circle(degrees, outer, outer_normal, self.OUTER_MIRROR_DIAMETER/2), 0, 0.99),
+            self.cone(image, outer, outer_normal, self.OUTER_MIRROR_DIAMETER/2, 1.01, to_axis * 0.95)
         ]
 
-    @cached_property
-    def all_beams(self):
-        return cq.Compound.makeCompound([beam for degrees in self.angles() for beam in self.beams(degrees)])
+    def lenses(self):
+        return cq.Compound.makeCompound([
+            cq.Solid.makeCylinder(self.LENS_DIAMETER/2, self.LENS_EDGE_THICKNESS, self.point(degrees) + cq.Vector(0, 0, self.lens_seat_z))
+            for degrees in self.angles()
+        ])
 
-    def smoke(self):
-        height = self.outer_mirror_z + self.outer_reach * 2 - self.lid_top
+    def cap(self, degrees):
+        inner = self.LENS_DIAMETER/2 + self.CAP_CLEARANCE
 
-        return cq.Workplane('XY').circle(self.SMOKE_DIAMETER/2).extrude(height).translate((0, 0, self.lid_top))
+        return (
+            cq.Workplane('XY')
+            .circle(self.cap_radius)
+            .extrude(self.CAP_HEIGHT)
+            .cut(cq.Workplane('XY').circle(inner).extrude(self.CAP_HEIGHT - self.CAP_WALL))
+            .translate(self.point(degrees).toTuple())
+            .translate((0, 0, self.lid_top))
+        )
+
+    def figure(self):
+        slot_bottom = self.inner_mirror_z - self.FIGURE_HEIGHT/2
+
+        clamp_bottom = slot_bottom - self.FIGURE_CLAMP_FLOOR
+        clamp_width = self.FIGURE_WIDTH + 2 * self.FIGURE_MARGIN
+
+        clamp = (
+            cq.Workplane('XY')
+            .box(self.FIGURE_CLAMP_THICKNESS, clamp_width, self.FIGURE_CLAMP_FLOOR + self.FIGURE_SLOT_DEPTH, centered=(True, True, False))
+            .cut(
+                cq.Workplane('XY')
+                .box(self.FIGURE_SLOT, clamp_width + 2, self.FIGURE_SLOT_DEPTH + 1, centered=(True, True, False))
+                .translate((0, 0, self.FIGURE_CLAMP_FLOOR))
+            )
+            .translate((0, 0, clamp_bottom))
+        )
+
+        base = cq.Workplane('XY').circle(self.FIGURE_BASE_DIAMETER/2).extrude(self.FIGURE_BASE_THICKNESS)
+
+        column = cq.Workplane('XY').circle(self.FIGURE_COLUMN_DIAMETER/2).extrude(clamp_bottom - self.FLOOR_THICKNESS)
+
+        return base.union(column).translate((0, 0, self.FLOOR_THICKNESS)).union(clamp)
+
+    def card(self):
+        return (
+            cq.Workplane('XY')
+            .box(self.FIGURE_SLOT - 0.2, self.FIGURE_WIDTH, self.FIGURE_HEIGHT)
+            .translate((0, 0, self.inner_mirror_z))
+        )
+
+    def screen(self):
+        outer_width = self.SCREEN_WIDTH + 2 * self.SCREEN_FRAME
+        outer_height = self.SCREEN_HEIGHT + 2 * self.SCREEN_FRAME
+
+        frame_bottom = self.outer_mirror_z - outer_height/2
+
+        frame = (
+            cq.Workplane('YZ')
+            .rect(outer_width, outer_height)
+            .rect(self.SCREEN_WIDTH, self.SCREEN_HEIGHT)
+            .extrude(-self.SCREEN_THICKNESS)
+            .translate((0, 0, self.outer_mirror_z))
+        )
+
+        foot = cq.Workplane('XY').circle(self.SCREEN_FOOT_DIAMETER/2).extrude(self.SCREEN_FOOT_THICKNESS).translate((0, 0, self.lid_top))
+
+        post_bottom = self.lid_top + self.SCREEN_FOOT_THICKNESS
+
+        post = (
+            cq.Workplane('XY')
+            .box(self.SCREEN_POST, self.SCREEN_POST, frame_bottom - post_bottom + self.SCREEN_FRAME, centered=(True, True, False))
+            .translate((-self.SCREEN_POST/2, 0, post_bottom))
+        )
+
+        return frame.union(foot).union(post)
 
 if __name__ == '__main__':
     GOLD = 'hsl(45, 90%, 50%)'
     WOOD = 'hsl(30, 50%, 35%)'
     SILVER = 'hsl(210, 10%, 80%)'
     LIGHT = 'hsl(55, 100%, 60%)'
-    SMOKE = 'hsl(0, 0%, 95%)'
+    GLASS = 'hsl(190, 60%, 80%)'
+    PAPER = 'hsl(0, 0%, 95%)'
 
     OPACITY = 1
 
+    OPEN_CHANNELS = (0,)
+
     arca = Arca()
 
-    show_object(arca.chest(), GOLD, OPACITY)
+    show_object(arca.chest(), GOLD, 0.3)
     show_object(arca.lid(), GOLD, OPACITY)
     show_object(arca.cherub(0), GOLD, OPACITY)
     show_object(arca.cherub(180), GOLD, OPACITY)
     show_object(arca.poles(), WOOD, OPACITY)
     show_object(arca.mirrors(), SILVER, OPACITY)
-    show_object(arca.all_beams, LIGHT, 0.3)
-    show_object(arca.smoke(), SMOKE, 0.2)
+    show_object(arca.lenses(), GLASS, 0.6)
+    show_object(arca.figure(), GOLD, OPACITY)
+    show_object(arca.card(), PAPER, OPACITY)
+    show_object(arca.screen(), GOLD, OPACITY)
+
+    for degrees in arca.angles():
+        if degrees in OPEN_CHANNELS:
+            show_object(arca.beams(degrees), LIGHT, 0.3)
+        else:
+            show_object(arca.cap(degrees), GOLD, OPACITY)
