@@ -75,8 +75,18 @@ class Arca:
     RING_CLEARANCE = 0.25
     RING_WALL = 1
 
+    POLE_FLAT = 0.6
     POLE_DIAMETER = 6
     POLE_LENGTH_FACTOR = 1.6
+    POLE_PEG_LENGTH = 10
+    POLE_PEG_DIAMETER = 3
+
+    LED_LIP = 3
+    LED_HEIGHT = 40
+    LED_MARGIN = 2
+    LED_DIAMETER = 60
+    LED_DISTANCE = 55
+    LED_THICKNESS = 15
 
     STAR_LINE_WIDTH = 1
 
@@ -235,16 +245,65 @@ class Arca:
         )
 
     def poles(self):
-        length = self.length * self.POLE_LENGTH_FACTOR
+        half = self.length * self.POLE_LENGTH_FACTOR / 2
 
-        poles = None
+        flat = (
+            cq.Workplane('XY')
+            .box(2 * half + 2 * self.POLE_PEG_LENGTH, self.POLE_DIAMETER + 2, self.POLE_DIAMETER, centered=(True, True, False))
+            .translate((0, 0, self.POLE_FLAT - self.POLE_DIAMETER/2 - self.POLE_DIAMETER))
+        )
 
-        for y in (-self.ring_y, self.ring_y):
-            pole = cq.Workplane('YZ').circle(self.POLE_DIAMETER/2).extrude(length/2, both=True).translate((0, y, self.RING_HEIGHT))
+        def rod(radius, start, end):
+            return cq.Workplane('YZ').circle(radius).extrude(end - start).translate((start, 0, 0))
 
-            poles = pole if poles is None else poles.union(pole)
+        peg = rod(self.POLE_PEG_DIAMETER/2, 0, self.POLE_PEG_LENGTH)
 
-        return poles
+        hole = rod(self.POLE_PEG_DIAMETER/2 + self.FIT_CLEARANCE, 0, self.POLE_PEG_LENGTH + self.FIT_CLEARANCE)
+
+        left = rod(self.POLE_DIAMETER/2, -half, 0).union(peg).cut(flat)
+        right = rod(self.POLE_DIAMETER/2, 0, half).cut(hole).cut(flat)
+
+        return [piece.translate((0, y, self.RING_HEIGHT)) for y in (-self.ring_y, self.ring_y) for piece in (left, right)]
+
+    def led_frame(self):
+        target = cq.Vector(0, 0, self.inner_mirror_z)
+
+        center = cq.Vector(self.LED_DISTANCE, 0, self.FLOOR_THICKNESS + self.LED_HEIGHT)
+
+        normal = (target - center).normalized()
+
+        rise = cq.Vector(0, 1, 0).cross(normal).normalized()
+
+        if rise.z < 0:
+            rise = -rise
+
+        return center, normal, rise
+
+    def led(self):
+        center, normal, _ = self.led_frame()
+
+        return self.disc(center, normal, self.LED_DIAMETER/2, self.LED_THICKNESS)
+
+    def led_stand(self):
+        center, normal, rise = self.led_frame()
+
+        reach = self.LED_DIAMETER/2 + self.LED_MARGIN
+
+        back = center - normal * self.LED_THICKNESS
+
+        low = back - rise * reach
+        high = back + rise * reach
+
+        lip = low + normal * self.LED_LIP
+
+        floor = self.FLOOR_THICKNESS
+
+        return (
+            cq.Workplane('XZ')
+            .polyline([(lip.x, floor), (lip.x, lip.z), (low.x, low.z), (high.x, high.z), (high.x, floor)])
+            .close()
+            .extrude(reach, both=True)
+        )
 
     def holder(self):
         r = self.radius
@@ -609,6 +668,8 @@ if __name__ == '__main__':
     show_object(arca.cherub(0), GOLD, OPACITY)
     show_object(arca.cherub(180), GOLD, OPACITY)
     show_object(arca.poles(), WOOD, OPACITY)
+    show_object(arca.led_stand(), GOLD, OPACITY)
+    show_object(arca.led(), LIGHT, OPACITY)
     show_object(arca.mirrors(), SILVER, OPACITY)
     show_object(arca.lenses(), GLASS, 0.6)
     show_object(arca.figure(), GOLD, OPACITY)
